@@ -10,12 +10,12 @@ function Graines({ nombre, maximum }) {
     );
 }
 
-function Trou({ trou, jouable, modifie, version, marque, raccourci, onChoisir }) {
+function Trou({ trou, jouable, modifie, version, marque, raccourci, onChoisir, anime }) {
     const numero = numeroDuTrou(trou.position);
     const libelle = !trou.estActive
         ? `Trou ${numero}, désactivé`
         : `Trou ${numero}, ${trou.nombreGraines} graine${trou.nombreGraines > 1 ? 's' : ''}${jouable ? ', jouable' : ''}`;
-    const classes = ['trou', trou.estActive ? '' : 'desactive', jouable ? 'jouable' : '', modifie ? 'modifie' : '', marque ? 'selectionne' : '']
+    const classes = ['trou', trou.estActive ? '' : 'desactive', jouable ? 'jouable' : '', modifie ? 'modifie' : '', marque ? 'selectionne' : '', anime ? 'graine-en-mouvement' : '']
         .filter(Boolean).join(' ');
     return (
         // La clé change avec la version quand le trou est modifié : l'animation est rejouée à chaque coup.
@@ -49,7 +49,7 @@ function Sens({ direction, joueurActifId }) {
  * Les trous modifiés par le dernier coup sont animés ; le sens du semis du joueur actif est indiqué.
  */
 export default function Plateau({ partie, vuPar, estJouable, onChoisir, marques = {}, modifies = new Set(),
-    receptaclesEnHausse = [false, false], raccourcis = {} }) {
+    receptaclesEnHausse = [false, false], raccourcis = {}, positionAnimee = null }) {
     const { haut, bas } = dispositionPlateau(vuPar);
     const adversaire = vuPar === 1 ? 2 : 1;
     const sens = sensDuSemis(partie.joueurActifId);
@@ -58,7 +58,7 @@ export default function Plateau({ partie, vuPar, estJouable, onChoisir, marques 
         <div className={`rangee joueur-${joueurId}`} role="group" aria-label={`Rangée de ${nomJoueur(partie, joueurId)}`}>
             {positions.map(p => (
                 <Trou key={p} trou={partie.cases[p]} jouable={estJouable(p)} modifie={modifies.has(p)} version={partie.version}
-                    marque={marques[p]} raccourci={raccourcis[p]} onChoisir={onChoisir} />
+                    marque={marques[p]} raccourci={raccourcis[p]} onChoisir={onChoisir} anime={positionAnimee === p} />
             ))}
         </div>
     );

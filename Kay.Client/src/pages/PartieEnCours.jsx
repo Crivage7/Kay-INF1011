@@ -10,7 +10,8 @@ import { receptaclesEnHausse, trousModifies } from '../logique/affichage.js';
 import { LIBELLES_VARIANTE, nomJoueur } from '../logique/navigation.js';
 
 /** Écran de partie : plateau, joueurs, tour, dernière action ; deux lots au premier tour. */
-export default function PartieEnCours({ partie, session, occupe, onJouer, onQuitter }) {
+export default function PartieEnCours({ partie, session, occupe, onJouer, onQuitter,
+    imageAnimation = null, animationEnCours = false, passerAnimation = () => {} }) {
     const [deuxLotsDemandes, setDeuxLotsDemandes] = useState(false);
     const [premierLot, setPremierLot] = useState(null);
     const [dialogue, setDialogue] = useState(null); // 'aide' | 'quitter' | null
@@ -29,12 +30,13 @@ export default function PartieEnCours({ partie, session, occupe, onJouer, onQuit
     const deuxLots = deuxLotsDemandes && partie.deuxLotsPermis && monTour;
     const lotChoisi = deuxLots ? premierLot : null;
     const actif = nomJoueur(partie, partie.joueurActifId);
-    const jouable = position => !occupe && trouJouable(partie, session, position);
+    const jouable = position => !occupe && !animationEnCours && trouJouable(partie, session, position);
     // Second lot du premier tour gardé en réserve (semé seulement si son joueur est « mort »).
     const lot = partie.lotConserve;
     const lotAMoi = !local && lot?.joueurId === session.joueurId;
 
     function choisir(position) {
+        if (animationEnCours) return;
         if (!deuxLots) return onJouer(position);
         if (lotChoisi === null) return setPremierLot(position);
         if (lotChoisi === position) return setPremierLot(null);
@@ -86,13 +88,24 @@ export default function PartieEnCours({ partie, session, occupe, onJouer, onQuit
                 <p className="consigne">{consigne}</p>
             </div>
 
-            <Plateau partie={partie} vuPar={vuPar} onChoisir={choisir} estJouable={jouable}
+            {animationEnCours && (
+                <div className="bandeau-animation" role="status" aria-live="off">
+                    <span>Distribution des graines en cours…</span>
+                    <button type="button" className="bouton discret petit" onClick={passerAnimation}>
+                        Passer l’animation
+                    </button>
+                </div>
+            )}
+            <Plateau partie={imageAnimation ? { ...partie, cases: imageAnimation.cases,
+                receptacles: imageAnimation.receptacles } : partie} vuPar={vuPar} onChoisir={choisir} estJouable={jouable}
                 marques={lotChoisi !== null ? { [lotChoisi]: 'Lot 1' } : {}} modifies={changements.trous}
-                receptaclesEnHausse={changements.receptacles} raccourcis={raccourcis} />
+                receptaclesEnHausse={animationEnCours ? [false, false] : changements.receptacles}
+                raccourcis={raccourcis}
+                positionAnimee={imageAnimation?.etape?.position ?? null} />
 
             <CarteJoueur partie={partie} joueurId={vuPar} role={local ? `Joueur ${vuPar}` : 'Vous'} estMoi={!local} />
 
-            {partie.deuxLotsPermis && monTour && (
+            {partie.deuxLotsPermis && monTour && !animationEnCours && (
                 <label className={`interrupteur${deuxLotsDemandes ? ' actif' : ''}`}>
                     <input type="checkbox" role="switch" checked={deuxLotsDemandes}
                         onChange={e => { setDeuxLotsDemandes(e.target.checked); setPremierLot(null); }} />

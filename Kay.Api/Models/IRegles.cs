@@ -62,7 +62,14 @@ namespace Kay.Api.Models
     }
 
     // Issue d'un coup ; LotConserveJoue indique que le lot conservé a été semé après une « mort ».
-    public sealed record ResultatDistribution(IssueDistribution Issue, int GrainesCapturees, bool LotConserveJoue = false);
+    public sealed record ResultatDistribution(
+        IssueDistribution Issue,
+        int GrainesCapturees,
+        bool LotConserveJoue = false)
+    {
+        public IReadOnlyList<EtapeAnimation> Etapes { get; init; }
+        = Array.Empty<EtapeAnimation>();
+    }
 
     // Résumé d'une fin de manche ; chaque liste est indexée par rangée (0 = J1, 1 = J2).
     public sealed record BilanManche(

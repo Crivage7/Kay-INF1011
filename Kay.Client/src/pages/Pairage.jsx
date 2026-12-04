@@ -7,17 +7,42 @@ import { LIBELLES_VARIANTE } from '../logique/navigation.js';
 const INTERVALLE_RAFRAICHISSEMENT_MS = 3000;
 const LONGUEUR_CODE = 8;
 
-/** Salle d'attente du créateur : code à partager, en attendant que l'adversaire rejoigne. */
+// Salle d'attente du créateur : code à partager, en attendant que l'adversaire rejoigne.
 function SalleAttente({ partie, onAnnuler, occupe }) {
     const [copie, setCopie] = useState(null);
+
     async function copier() {
+        if (navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(partie.code);
+                setCopie('ok');
+                return;
+            } catch {
+                // Essayer la méthode de secours.
+            }
+        }
+
+        const champ = document.createElement('textarea');
+        champ.value = partie.code;
+        champ.readOnly = true;
+        champ.style.position = 'fixed';
+        champ.style.opacity = '0';
+
+        document.body.appendChild(champ);
+
         try {
-            await navigator.clipboard.writeText(partie.code);
-            setCopie('ok');
+            champ.focus();
+            champ.select();
+
+            const reussite = document.execCommand('copy');
+            setCopie(reussite ? 'ok' : 'echec');
         } catch {
             setCopie('echec');
+        } finally {
+            champ.remove();
         }
     }
+
     return (
         <section className="page salle-attente">
             <div className="attente-entete">
@@ -56,7 +81,7 @@ function SalleAttente({ partie, onAnnuler, occupe }) {
     );
 }
 
-/** Pairage en ligne (exigence du professeur) : créer une partie ou en rejoindre une. */
+// Pairage en ligne (exigence du professeur) : créer une partie ou en rejoindre une
 export default function Pairage({ config, partie, occupe, onCreer, onRejoindre, onAnnuler, retour }) {
     const [code, setCode] = useState('');
     const [enAttente, setEnAttente] = useState([]);
@@ -106,9 +131,9 @@ export default function Pairage({ config, partie, occupe, onCreer, onRejoindre, 
                     <h2>Rejoindre avec un code</h2>
                     <label htmlFor="code-partie" className="visuellement-cache">Code de la partie</label>
                     <input id="code-partie" className="saisie-code" value={code}
-                        onChange={e => setCode(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, ''))}
-                        placeholder="Ex. 3FA9C21B" maxLength={LONGUEUR_CODE} autoComplete="off" spellCheck={false}
-                        inputMode="text" aria-describedby="aide-code" />
+                           onChange={e => setCode(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, ''))}
+                           placeholder="Ex. 3FA9C21B" maxLength={LONGUEUR_CODE} autoComplete="off" spellCheck={false}
+                           inputMode="text" aria-describedby="aide-code" />
                     <small id="aide-code" className="discret">8 caractères, chiffres et lettres de A à F.</small>
                     <button type="submit" className="bouton" disabled={occupe || !codeValide}>Rejoindre</button>
                 </form>
@@ -134,7 +159,7 @@ export default function Pairage({ config, partie, occupe, onCreer, onRejoindre, 
                                     <small>{LIBELLES_VARIANTE[p.variante]} · {tempsEcoule(p.creeeLe, maintenant)} · <code>{p.code}</code></small>
                                 </span>
                                 <button type="button" className="bouton petit" onClick={() => onRejoindre(p.code)} disabled={occupe}
-                                    aria-label={`Rejoindre la partie de ${p.nomCreateur}`}>Rejoindre</button>
+                                        aria-label={`Rejoindre la partie de ${p.nomCreateur}`}>Rejoindre</button>
                             </li>
                         ))}
                     </ul>}
