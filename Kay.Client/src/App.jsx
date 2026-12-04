@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePartie } from './hooks/usePartie.js';
+import { useAnimationPartie } from './hooks/useAnimationPartie.js';
 import { ECRANS, ecranDeLaPartie, empreinteFin } from './logique/navigation.js';
 import { BandeauConnexion, BandeauErreur } from './components/Bandeaux.jsx';
 import EnTete from './components/EnTete.jsx';
@@ -23,8 +24,48 @@ export default function App() {
     const [finConsultee, setFinConsultee] = useState(null);
 
     const { partie, session, occupe } = jeu;
-    const ecran = ecranDeLaPartie(partie, finConsultee) ?? ecranChoisi;
-    const accueil = () => { jeu.quitter(); setEcranChoisi(ECRANS.accueil); };
+    const [notification, setNotification] = useState(null);
+    const etatPrecedent = useRef(null);
+
+    useEffect(() => {
+        if (
+            etatPrecedent.current === 'EnAttente' &&
+            partie?.etat === 'EnCours' &&
+            partie.mode === 'EnLigne' &&
+            session?.joueurId === 1
+        ) {
+            const adversaire = partie.joueurs.find(
+                joueur => joueur.id !== session.joueurId
+            );
+
+            setNotification(
+                `${adversaire?.nom ?? 'Votre adversaire'} a rejoint la partie !`
+            );
+        }
+
+        etatPrecedent.current = partie?.etat ?? null;
+    }, [partie, session]);
+
+    // Ferme automatiquement la notification après 4 secondes.
+    useEffect(() => {
+        if (!notification) return;
+
+        const minuterie = window.setTimeout(() => {
+            setNotification(null);
+        }, 5000);
+
+        return () => window.clearTimeout(minuterie);
+    }, [notification]);
+
+
+    const { animationEnCours, imageAnimation, passerAnimation } = useAnimationPartie(partie, session);
+    const ecran = animationEnCours ? ECRANS.partie :
+        (ecranDeLaPartie(partie, finConsultee) ?? ecranChoisi);
+    const accueil = () => {
+        jeu.quitter();
+        setNotification(null);
+        setConfig(null);
+        setEcranChoisi(ECRANS.accueil); };
 
     function demarrer(nouvelleConfig) {
         setConfig(nouvelleConfig);
@@ -58,7 +99,8 @@ export default function App() {
                 retour={() => setEcranChoisi(ECRANS.configuration)} />;
             break;
         case ECRANS.partie:
-            page = <PartieEnCours partie={partie} session={session} occupe={occupe} onJouer={jeu.jouer} onQuitter={accueil} />;
+            page = <PartieEnCours partie={partie} session={session} occupe={occupe} onJouer={jeu.jouer} onQuitter={accueil}
+                imageAnimation={imageAnimation} animationEnCours={animationEnCours} passerAnimation={passerAnimation} />;
             break;
         case ECRANS.bilan:
             page = <BilanManche partie={partie} session={session} occupe={occupe} onContinuer={jeu.continuer}
@@ -68,7 +110,13 @@ export default function App() {
             page = <Resultat partie={partie} session={session} occupe={occupe} onRejouer={jeu.rejouer} onAccueil={accueil} />;
             break;
         default:
-            page = <Accueil naviguer={setEcranChoisi} />;
+            page = <Accueil
+                    naviguer={destination => {
+                        if (destination === ECRANS.configuration) {
+                            setConfig(null);
+                        }
+                        setEcranChoisi(destination) }}
+                    />;
     }
 
     // Pendant une partie, la marque ne ramène pas à l'accueil : on quitte par « Quitter » (avec confirmation).
@@ -79,6 +127,19 @@ export default function App() {
             <a className="lien-evitement" href="#contenu">Aller au contenu</a>
             <EnTete onAccueil={ecran === ECRANS.accueil ? null : versAccueil} connexion={session ? jeu.connexion : null} />
             <main id="contenu" className={`ecran-${ecran ?? 'chargement'}`}>
+                {notification && (
+                    <div className="notification-joueur" role="status">
+                        <span>✓ {notification}</span>
+
+                        <button
+                            type="button"
+                            onClick={() => setNotification(null)}
+                            aria-label="Fermer la notification"
+                        >
+                            ✕
+                        </button>
+                    </div>
+                )}
                 {session && <BandeauConnexion connexion={jeu.connexion} onRecharger={jeu.recharger} occupe={occupe} />}
                 {page}
             </main>

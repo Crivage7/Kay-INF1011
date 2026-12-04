@@ -1,4 +1,4 @@
-﻿using Kay.Api.Models;
+using Kay.Api.Models;
 
 namespace Kay.Api.DTOs
 {
@@ -28,6 +28,18 @@ namespace Kay.Api.DTOs
         IReadOnlyList<int> GrainesCapturees,
         LotConserveDto? LotConserve)
     {
+        public IReadOnlyList<EtapeAnimation> DernieresEtapes { get; init; }
+            = Array.Empty<EtapeAnimation>();
+        // État des trous avant le dernier coup
+        public IReadOnlyList<CaseDto>? CasesAvantDernierCoup { get; init; }
+        public IReadOnlyList<CaseDto>? CasesApresDernierSemis { get; init; }
+        public IReadOnlyList<int>? ReceptaclesApresDernierSemis { get; init; }
+        public IReadOnlyList<int>? ReservesAvantDernierCoup { get; init; }
+        public IReadOnlyList<int>? ReservesApresDernierSemis { get; init; }
+        public int NumeroDernierCoup { get; init; }
+        public int JoueurDernierCoupId { get; init; }
+        // État des réceptacles avant le dernier coup
+        public IReadOnlyList<int>? ReceptaclesAvantDernierCoup { get; init; }
         public static PartieDto Depuis(Partie partie, long version)
         {
             var joueurs = new List<JoueurDto> { JoueurDto.Depuis(partie.Joueur1) };
@@ -52,7 +64,34 @@ namespace Kay.Api.DTOs
                 partie.DeuxLotsPermis,
                 partie.CoupsJoues.ToList(),
                 partie.GrainesCapturees.ToList(),
-                LotConserveDto.Depuis(partie));
+                LotConserveDto.Depuis(partie))
+            {
+                DernieresEtapes = partie.DernieresEtapes.ToArray(),
+                NumeroDernierCoup = partie.NumeroDernierCoup,
+                JoueurDernierCoupId = partie.JoueurDernierCoupId,
+                ReservesAvantDernierCoup = partie.PlateauAvantDernierCoup is null ? null :
+                    Enumerable.Range(0, 2).Select(r => partie.PlateauAvantDernierCoup
+                        .ObtenirLotConserve(r)?.Graines ?? 0).ToArray(),
+                ReservesApresDernierSemis = partie.PlateauApresDernierSemis is null ? null :
+                    Enumerable.Range(0, 2).Select(r => partie.PlateauApresDernierSemis
+                        .ObtenirLotConserve(r)?.Graines ?? 0).ToArray(),
+                CasesApresDernierSemis = partie.PlateauApresDernierSemis?.Cases
+                    .Select(c => new CaseDto(c.Position, c.NombreGraines, c.EstActive)).ToArray(),
+                ReceptaclesApresDernierSemis = partie.PlateauApresDernierSemis?.Receptacles
+                    .Select(r => r.NombreGraines).ToArray(),
+                CasesAvantDernierCoup= partie.PlateauAvantDernierCoup?
+                    .Cases
+                    .Select(c => new CaseDto(
+                        c.Position,
+                        c.NombreGraines,
+                        c.EstActive))
+                    .ToArray(),
+
+                ReceptaclesAvantDernierCoup = partie.PlateauAvantDernierCoup?
+                    .Receptacles
+                    .Select(r => r.NombreGraines)
+                    .ToArray()
+            };
         }
     }
 

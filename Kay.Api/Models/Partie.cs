@@ -1,10 +1,10 @@
-﻿using Kay.Api.Exceptions;
+using Kay.Api.Exceptions;
 
 namespace Kay.Api.Models
 {
     /*
      Contrôleur (GRASP) du déroulement d'une partie : il reçoit les actions des joueurs, vérifie
-     qu'elles sont permises dans l'état courant et délègue toute décision de règle à <see cref="IRegles"/>.
+     qu'elles sont permises dans l'état courant et délègue toute décision de règle à "IRegles".
     */
     public class Partie
     {
@@ -24,6 +24,11 @@ namespace Kay.Api.Models
         public ModePartie Mode { get; }
         public VarianteRegles Variante => _regles.Variante;
         public Plateau Plateau { get; private set; }
+        public Plateau? PlateauAvantDernierCoup { get; private set; }
+        // État juste après le semis, avant une éventuelle redistribution de fin de manche.
+        public Plateau? PlateauApresDernierSemis { get; private set; }
+        public int NumeroDernierCoup { get; private set; }
+        public int JoueurDernierCoupId { get; private set; }
         public Joueur Joueur1 { get; }
         public Joueur? Joueur2 { get; private set; }
         public int NumeroManche { get; private set; } = 1;
@@ -41,6 +46,8 @@ namespace Kay.Api.Models
         public IReadOnlyCollection<int> Confirmations => _confirmations;
         public IReadOnlyList<int> CoupsJoues => _coupsJoues;
         public IReadOnlyList<int> GrainesCapturees => _grainesCapturees;
+        public IReadOnlyList<EtapeAnimation> DernieresEtapes { get; private set; }
+            = Array.Empty<EtapeAnimation>();
 
         public Partie(string code, string nomCreateur, IRegles regles, ModePartie mode = ModePartie.EnLigne, Random? hasard = null)
             : this(code, nomCreateur, regles, mode, new Plateau(), hasard) { }
@@ -100,10 +107,23 @@ namespace Kay.Api.Models
             if (positionConservee is int conservee) VerifierLotConserve(joueur, position, conservee);
 
             Plateau essai = Plateau.Cloner();
+
             ResultatDistribution resultat = positionConservee is int lot
                 ? _regles.DistribuerDeuxLots(essai, joueur, position, lot)
                 : _regles.DistribuerEtCapturer(essai, joueur, position);
+
+            PlateauApresDernierSemis = null;
+            // Le coup a réussi : nous conservons l'ancien plateau
+            PlateauAvantDernierCoup = Plateau;
+
+            // Le nouveau plateau devient l'état officiel
             Plateau = essai;
+
+            // Nous conservons les mouvements réalisés
+            DernieresEtapes = resultat.Etapes.ToArray();
+            NumeroDernierCoup++;
+            JoueurDernierCoupId = joueurId;
+
             DeuxLotsPermis = false;
             _coupsJoues[joueurId - 1]++;
             _grainesCapturees[joueurId - 1] += resultat.GrainesCapturees;
@@ -117,6 +137,9 @@ namespace Kay.Api.Models
             // La fin de manche est prioritaire sur le droit de rejouer après une capture (2.3).
             if (_regles.MancheTerminee(Plateau)) { TerminerManche(); return; }
             DonnerLaMain(resultat.Issue == IssueDistribution.Capture ? joueurId : AutreJoueur(joueurId));
+            // DonnerLaMain peut terminer la manche : ne pas écraser son instantané dans ce cas.
+            if (PlateauApresDernierSemis is null)
+                PlateauApresDernierSemis = Plateau.Cloner();
         }
 
         private void VerifierLotConserve(Joueur joueur, int position, int conservee)
@@ -127,15 +150,19 @@ namespace Kay.Api.Models
             if (!verification.EstAutorise) throw new CoupInvalideException($"Second lot : {verification.Motif}");
         }
 
-        
+
         // Le joueur a pris connaissance du bilan et veut continuer ; la manche suivante commence
         // quand les deux joueurs ont confirmé.
-        
+
         public void CommencerMancheSuivante(int joueurId)
         {
             if (Etat != EtatPartie.FinDeManche) throw new ActionRefuseeException("Aucune manche n'attend d'être commencée.");
             if (!Confirmer(joueurId)) return;
 
+            // Une nouvelle manche ne doit pas réutiliser une ancienne trace.
+            DernieresEtapes = Array.Empty<EtapeAnimation>();
+            PlateauAvantDernierCoup = null;
+            PlateauApresDernierSemis = null;
             NumeroManche++;
             Etat = EtatPartie.EnCours;
             JoueurPouvantDeclarerNulle = null;
@@ -146,9 +173,9 @@ namespace Kay.Api.Models
             DonnerLaMain(_premierJoueurDeLaManche);
         }
 
-        
+
         // Le joueur qui a récupéré toutes ses graines met fin à la partie : elle est déclarée nulle (2.5).
-        
+
         public void DeclarerNulle(int joueurId)
         {
             if (Etat != EtatPartie.FinDeManche || JoueurPouvantDeclarerNulle != joueurId)
@@ -160,16 +187,21 @@ namespace Kay.Api.Models
             _historique.Add($"{ObtenirJoueur(joueurId).Nom} déclare la partie nulle.");
         }
 
-        
+
         // Après la victoire, le joueur demande à rejouer ; quand les deux l'ont demandé, le plateau est
         // réinitialisé (12 trous actifs, 4 graines par trou, réceptacles vides) avec les mêmes joueurs (2.5).
-        
+
         public void DemanderNouvellePartie(int joueurId)
         {
             if (Etat != EtatPartie.Terminee) throw new ActionRefuseeException("La partie n'est pas terminée.");
             if (!Confirmer(joueurId)) return;
 
             Plateau = new Plateau();
+            PlateauAvantDernierCoup = null;
+            PlateauApresDernierSemis = null;
+            DernieresEtapes = Array.Empty<EtapeAnimation>();
+            NumeroDernierCoup = 0;
+            JoueurDernierCoupId = 0;
             NumeroManche = 1;
             VainqueurId = null;
             EstNulle = false;
@@ -193,6 +225,9 @@ namespace Kay.Api.Models
 
         private void TerminerManche()
         {
+            // La redistribution ne fait pas partie de la séquence de semis animée.
+            if (DernieresEtapes.Count > 0 && PlateauApresDernierSemis is null)
+                PlateauApresDernierSemis = Plateau.Cloner();
             DernierBilan = _regles.Redistribuer(Plateau, NumeroManche);
             _confirmations.Clear();
             _historique.Add($"Fin de la manche {NumeroManche}.");
@@ -215,10 +250,10 @@ namespace Kay.Api.Models
 
         private Joueur JoueurDeLaRangee(int rangee) => rangee == Joueur1.NumeroRangee ? Joueur1 : Joueur2!;
 
-        
+
         // Donne la main au joueur indiqué. S'il n'a aucun coup qui se termine (relais sans fin partout),
         // son tour passe à l'adversaire ; si aucun des deux ne peut jouer, la manche se termine.
-        
+
         private void DonnerLaMain(int joueurId)
         {
             if (_regles.PeutJouer(Plateau, ObtenirJoueur(joueurId))) { JoueurActifId = joueurId; return; }
@@ -226,7 +261,12 @@ namespace Kay.Api.Models
             _historique.Add($"{ObtenirJoueur(joueurId).Nom} n'a aucun coup qui se termine : son tour passe.");
             // Le lot conservé ne sert que pendant le premier tour (2.1) : si ce tour passe sans « mort »,
             // le lot inutilisé rejoint le réceptacle du joueur, comme en fin de manche (Q5d).
-            Plateau.RangerLotConserve(ObtenirJoueur(joueurId).NumeroRangee);
+            int rangee = ObtenirJoueur(joueurId).NumeroRangee;
+            if (DernieresEtapes.Count > 0 && Plateau.ObtenirLotConserve(rangee) is LotConserve lot)
+                DernieresEtapes = [.. DernieresEtapes,
+                    new EtapeAnimation(TypeEtapeAnimation.ReserveVersReceptacle,
+                        lot.Position, lot.Graines)];
+            Plateau.RangerLotConserve(rangee);
             if (_regles.PeutJouer(Plateau, ObtenirJoueur(autre))) { JoueurActifId = autre; return; }
             TerminerManche();
         }

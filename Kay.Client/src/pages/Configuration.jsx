@@ -3,7 +3,6 @@ import ChoixCartes from '../components/ChoixCartes.jsx';
 import Icone from '../components/Icone.jsx';
 
 const LONGUEUR_MAXIMALE_NOM = 30;
-const CLE_NOM = 'kay.nom';
 
 const MODES = [
     { valeur: 'EnLigne', titre: 'En ligne', description: 'Deux ordinateurs, pairage par code', icone: 'reseau' },
@@ -15,14 +14,9 @@ const VARIANTES = [
     { valeur: 'CouperLaTete', titre: 'Couper la tête', description: "Jusqu'à ne plus pouvoir remplir aucun trou", icone: 'trophee' },
 ];
 
-// Le dernier nom saisi est proposé à la visite suivante (commodité propre à ce navigateur).
-function nomMemorise() {
-    try { return localStorage.getItem(CLE_NOM) ?? ''; } catch { return ''; }
-}
-
-/** Saisie des noms, du mode et de la variante (devis, section 6). */
+// Saisie des noms, du mode et de la variante de jeu
 export default function Configuration({ configInitiale, onDemarrer, retour, occupe }) {
-    const [nom, setNom] = useState(configInitiale?.nom ?? nomMemorise);
+    const [nom, setNom] = useState(configInitiale?.nom ?? " ");
     const [mode, setMode] = useState(configInitiale?.mode ?? 'EnLigne');
     const [nomJoueur2, setNomJoueur2] = useState(configInitiale?.nomJoueur2 ?? '');
     const [variante, setVariante] = useState(configInitiale?.variante ?? 'Classique');
@@ -36,7 +30,6 @@ export default function Configuration({ configInitiale, onDemarrer, retour, occu
         evenement.preventDefault();
         setTentative(true);
         if (erreurNom || erreurNom2) return;
-        try { localStorage.setItem(CLE_NOM, nom.trim()); } catch { /* stockage indisponible */ }
         onDemarrer({ nom: nom.trim(), mode, variante, nomJoueur2: local ? nomJoueur2.trim() : null });
     }
 

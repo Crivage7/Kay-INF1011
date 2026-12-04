@@ -6,6 +6,7 @@ using static Kay.Tests.Outils.Fabrique;
 namespace Kay.Tests
 {
     // Partie nulle et variante « couper tête » 
+    [TestClass]
     public sealed class NulleEtVariantesTests
     {
         // J1 commence la manche avec 21 graines (1 + 20), J2 avec 27 (8 + 19).

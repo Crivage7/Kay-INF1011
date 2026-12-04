@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Kay.Api.Exceptions;
 using Kay.Api.Models;
 
@@ -34,7 +34,7 @@ namespace Kay.Api.Services
 
         /*
          Ordre dans lequel les trous d'une rangée sont désactivés lorsque le stock ne suffit pas.
-         « Premier trou » = celui à gauche du joueur, vu de sa place, soit la position 0 pour J1 
+         « Premier trou » = celui à gauche du joueur, vu de sa place, soit la position 0 pour J1
          et 6 pour J2 ; c'est l'ordre croissant des positions de chaque rangée.
         */
         private static IEnumerable<Case> OrdreDeDesactivation(Plateau plateau, int rangee) => plateau.CasesRangee(rangee);
@@ -50,42 +50,108 @@ namespace Kay.Api.Services
             return Verification.Autorise;
         }
 
-        public ResultatDistribution DistribuerEtCapturer(Plateau plateau, Joueur joueur, int position) =>
-            UtiliserLotConserve(plateau, joueur,
-                DistribuerLot(plateau, joueur, position, plateau.ObtenirCase(position).RetirerToutesLesGraines()));
-
-        // Premier tour avec deux lots
-        public ResultatDistribution DistribuerDeuxLots(Plateau plateau, Joueur joueur, int position, int positionConservee)
+        public ResultatDistribution DistribuerEtCapturer(
+            Plateau plateau,
+            Joueur joueur,
+            int position)
         {
-            // le second lot est retiré dès le choix et mis en réserve
-            plateau.ConserverLot(joueur.NumeroRangee, positionConservee, plateau.ObtenirCase(positionConservee).RetirerToutesLesGraines());
-            return DistribuerEtCapturer(plateau, joueur, position);
+            var etapes = new List<EtapeAnimation>();
+
+            return DistribuerAvecEtapes(
+                plateau, joueur, position, etapes);
         }
 
-        
+        private ResultatDistribution DistribuerAvecEtapes(
+            Plateau plateau,
+            Joueur joueur,
+            int position,
+            List<EtapeAnimation> etapes)
+        {
+
+            int graines = plateau.ObtenirCase(position)
+                .RetirerToutesLesGraines();
+
+            etapes.Add(new EtapeAnimation(
+                TypeEtapeAnimation.Retrait,
+                position,
+                graines));
+
+            ResultatDistribution resultat = DistribuerLot(
+                plateau, joueur, position, graines, etapes);
+
+            resultat = UtiliserLotConserve(plateau, joueur, resultat, etapes);
+                return resultat with
+                {
+                    Etapes = etapes.ToArray()
+                };
+        }
+
+        // Premier tour avec deux lots
+        public ResultatDistribution DistribuerDeuxLots(
+            Plateau plateau,
+            Joueur joueur,
+            int position,
+            int positionConservee)
+        {
+            var etapes = new List<EtapeAnimation>();
+
+            int grainesConservees = plateau
+                .ObtenirCase(positionConservee)
+                .RetirerToutesLesGraines();
+
+            plateau.ConserverLot(
+                joueur.NumeroRangee,
+                positionConservee,
+                grainesConservees);
+
+            etapes.Add(new EtapeAnimation(
+                TypeEtapeAnimation.MiseEnReserve,
+                positionConservee,
+                grainesConservees));
+            return DistribuerAvecEtapes(
+                plateau,
+                joueur,
+                position,
+                etapes);
+        }
+
         // Suite d'un coup pour un joueur qui garde un lot conservé
-        
-        private ResultatDistribution UtiliserLotConserve(Plateau plateau, Joueur joueur, ResultatDistribution resultat)
+
+        private ResultatDistribution UtiliserLotConserve(Plateau plateau, Joueur joueur, ResultatDistribution resultat, List<EtapeAnimation> etapes)
         {
             int rangee = joueur.NumeroRangee;
             if (plateau.ObtenirLotConserve(rangee) is null) return resultat;
             if (MancheTerminee(plateau))
             {
                 // si le lot n'a pas été utilisé, il est placé au réceptacle du joueur.
+                LotConserve lotNonUtilise = plateau.ObtenirLotConserve(rangee)!;
+                etapes.Add(new EtapeAnimation(TypeEtapeAnimation.ReserveVersReceptacle,
+                    lotNonUtilise.Position, lotNonUtilise.Graines));
                 plateau.RangerLotConserve(rangee);
                 return resultat;
             }
             // après une capture, le joueur rejoue et garde son lot en réserve.
             if (resultat.Issue == IssueDistribution.Capture) return resultat;
-            // Le joueur est « mort » ; il sème son lot conservé à partir de son trou d'origine.
-            // C'est la fin de ce lot (capture ou mort) qui décide de la suite du tour.
+
             LotConserve lot = plateau.RetirerLotConserve(rangee)!;
-            ResultatDistribution second = DistribuerLot(plateau, joueur, lot.Position, lot.Graines);
+
+            // Le joueur est mort : il reprend son lot conservé
+            etapes.Add(new EtapeAnimation(
+                TypeEtapeAnimation.RepriseReserve,
+                lot.Position,
+                lot.Graines));
+
+            ResultatDistribution second = DistribuerLot(plateau, joueur, lot.Position, lot.Graines, etapes);
             return second with { GrainesCapturees = resultat.GrainesCapturees + second.GrainesCapturees, LotConserveJoue = true };
         }
 
         // Sème des graines prises en main à partir du trou suivant, avec relais et captures.
-        private static ResultatDistribution DistribuerLot(Plateau plateau, Joueur joueur, int depart, int graines)
+        private static ResultatDistribution DistribuerLot(
+            Plateau plateau,
+            Joueur joueur,
+            int depart,
+            int graines,
+            List <EtapeAnimation>? etapes = null)
         {
             int rangee = joueur.NumeroRangee;
             int curseur = depart;
@@ -93,14 +159,28 @@ namespace Kay.Api.Services
             var etatsVus = new HashSet<string>();
             while (true)
             {
-                curseur = Semer(plateau, curseur, graines, rangee);
+                curseur = Semer(
+                    plateau,
+                    curseur,
+                    graines,
+                    rangee,
+                    position => etapes?.Add(
+                        new EtapeAnimation(
+                            TypeEtapeAnimation.Depot,
+                            position)));
                 Case arrivee = plateau.ObtenirCase(curseur);
                 if (arrivee.NombreGraines == GrainesParTrou)
-                    return new ResultatDistribution(IssueDistribution.Capture, Capturer(plateau, curseur, rangee));
+                    return new ResultatDistribution(IssueDistribution.Capture, Capturer(plateau, curseur, rangee, etapes));
                 if (arrivee.NombreGraines == 1)
                     return new ResultatDistribution(IssueDistribution.Mort, 0);
                 if (!etatsVus.Add(Empreinte(plateau, curseur)))
                     throw new CoupInvalideException("Ce coup ne se termine jamais (relais sans fin) : choisissez un autre trou.");
+                // Enregistre le trou où les graines sont reprises
+                etapes?.Add(
+                    new EtapeAnimation(
+                        TypeEtapeAnimation.Relais,
+                        curseur,
+                        arrivee.NombreGraines));
                 graines = arrivee.RetirerToutesLesGraines();
             }
         }
@@ -143,9 +223,9 @@ namespace Kay.Api.Services
         }
 
         public virtual int? DeterminerVainqueur(Plateau plateau) => RangeeGagnante(plateau, TrousDesactivesPourPerdre);
-        
+
         // Rangée adverse de celle qui a au moins trous désactivés.
-       
+
         protected static int? RangeeGagnante(Plateau plateau, int trousDesactivesPourPerdre)
         {
             var perdantes = Enumerable.Range(0, 2)
@@ -156,7 +236,7 @@ namespace Kay.Api.Services
         }
 
         /*
-         Si le bilan revient à 24 graines chacun alors qu'un joueur en avait moins 
+         Si le bilan revient à 24 graines chacun alors qu'un joueur en avait moins
          au début de la manche, ce joueur a récupéré ses graines et peut déclarer la nulle.
         */
         public int? RangeePouvantDeclarerNulle(IReadOnlyList<int> stocksDebutManche, BilanManche bilan)
@@ -167,7 +247,12 @@ namespace Kay.Api.Services
         }
 
         // Dépose les graines une à une à partir du trou suivant, en sautant les trous désactivés.
-        private static int Semer(Plateau plateau, int curseur, int graines, int rangee)
+        private static int Semer(
+            Plateau plateau,
+            int curseur,
+            int graines,
+            int rangee,
+            Action<int>? graineDeposee = null)
         {
             while (graines > 0)
             {
@@ -175,6 +260,8 @@ namespace Kay.Api.Services
                 Case cible = plateau.ObtenirCase(curseur);
                 if (!cible.EstActive) continue;
                 cible.AjouterGraine();
+                // Signale la position du trou qui reçoit une graine
+                graineDeposee?.Invoke(curseur);
                 graines--;
             }
             return curseur;
@@ -184,7 +271,11 @@ namespace Kay.Api.Services
             Capture le trou d'arrivée puis, en remontant, les trous précédents qui ont aussi 4 graines.
             Comme pour la distribution, les trous désactivés sont sautés.
         */
-        private static int Capturer(Plateau plateau, int arrivee, int rangee)
+        private static int Capturer(
+            Plateau plateau,
+            int arrivee,
+            int rangee,
+            List<EtapeAnimation>? etapes = null)
         {
             int prises = 0;
             int p = arrivee;
@@ -192,6 +283,11 @@ namespace Kay.Api.Services
             {
                 Case c = plateau.ObtenirCase(p);
                 if (c.NombreGraines != GrainesParTrou) break;
+                etapes?.Add(
+                    new EtapeAnimation(
+                        TypeEtapeAnimation.Capture,
+                        p,
+                        c.NombreGraines));
                 prises += c.RetirerToutesLesGraines();
                 p = PrecedenteActive(plateau, p, rangee);
             } while (p != arrivee);
